@@ -37,7 +37,7 @@ def _albumentataion_optional_apply(transform: Callable, **optional_params: Dict[
 
 
 class AffineAugmentation(object):
-    def __init__(self, mode=None):
+    def __init__(self, mode=None, bbox_using=True):
         if mode is None:
             Tlist = []
         elif mode == 'rot90_hvflip':
@@ -61,12 +61,16 @@ class AffineAugmentation(object):
             ]
         else:
             raise NotImplemented
-
-        self.T = A.Compose(
-            Tlist,
-            # keypoint_params=A.KeypointParams(format='xy', remove_invisible=False, angle_in_degrees=True),
-            bbox_params=A.BboxParams(format='albumentations', label_fields=[])
-        )
+        if bbox_using:
+            self.T = A.Compose(
+                Tlist,
+                # keypoint_params=A.KeypointParams(format='xy', remove_invisible=False, angle_in_degrees=True),
+                bbox_params=A.BboxParams(format='albumentations', label_fields=[])
+            )
+        else:
+            self.T = A.Compose(
+                Tlist,
+            )
 
     def __call__(self, images, mask=None, bboxes=None):
         """

@@ -108,9 +108,9 @@ data:
     dataset_type: DCM
     mandatory_protocols: ['cine', 'psir']
     dataset_dirpath: /public_bme2/bme-qihk/liaohx/PROJECTS/Cine_Generated_Enhancement/Data/ZCMU_DCM
-    batch_size: 24
-    num_workers: 4
-    without_rightventricular: True
+    batch_size: 32
+    num_workers: 12
+    without_rightventricular: False
     roi_fixed_pixel_spacing: [0.89, 0.89]
     roi_resample_size: [128, 128]
     modality_vec_dim: 8
@@ -124,8 +124,6 @@ data:
             'internal_batch7',
             'internal_batch8',
             'internal_batch9',
-            'internal_batch0',
-            'external_Z1',
       ]
     testing_groups: [
             'internal_batch0',
@@ -150,13 +148,13 @@ data:
     train:
       params:
         persistent_workers: True
-        pin_memory: False
+        pin_memory: True
         shuffle: True
     validation:
       params:
-        persistent_workers: False
-        pin_memory: False
-        shuffle: False
+        persistent_workers: True
+        pin_memory: True
+        shuffle: True
     test:
       params:
         persistent_workers: False
@@ -169,7 +167,7 @@ lightning:
       target: main.ImageLogger
       params:
         clamp: False
-        batch_frequency: 200
+        batch_frequency: 500
         max_images: 16
         increase_log_steps: False
         rescale: False

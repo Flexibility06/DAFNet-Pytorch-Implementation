@@ -50,7 +50,9 @@ class _VNESliceBundleHDF5Images(object):
     def __init__(self,
                  slice_dataset_path: str,
                  protocols: Sequence[str] = ('cine', 'psir', 't1native'),
-                 psir_type: str = 'original'
+                 psir_type: str = 'original',
+                 use_file_cache: bool = False,
+                 max_open_files: int = 5
                  ):
         assert all(name in {'cine', 'psir', 't1native'} for name in protocols)
         assert psir_type in {'original', 'registered_to_cine_closest_tt', 'registered_to_cine_max_zncc'}
@@ -58,10 +60,44 @@ class _VNESliceBundleHDF5Images(object):
         self.slice_dataset_path = slice_dataset_path
         self.protocols = protocols
         self.psir_type = psir_type
+        self.use_file_cache = use_file_cache
 
+        if use_file_cache:
+            self.file_handles: Dict[str, h5py.File] = {}
+            self.file_access_order = []
+            self.max_open_files = max_open_files
+
+    def get_h5_file(self, h5filepath: str) -> h5py.File:
+
+        if not self.use_file_cache:
+            return h5py.File(h5filepath, 'r')
+        
+        if h5filepath in self.file_handles:
+            # update access order
+            self.file_access_order.remove(h5filepath)
+            self.file_access_order.append(h5filepath)
+            return self.file_handles[h5filepath]
+        
+        if len(self.file_handles) >= self.max_open_files:
+            # close the oldest file
+            oldest_path = self.file_access_order.pop(0)
+            self.file_handles[oldest_path].close()
+            del self.file_handles[oldest_path]
+        
+        f = h5py.File(h5filepath, 'r')
+        self.file_handles[h5filepath] = f
+        self.file_access_order.append(h5filepath)
+        return f
+    
     def load_h5_slice(self, h5filepath: str):
         slice_dict = {}
-        with h5py.File(h5filepath, 'r') as f:
+        
+        if self.use_file_cache:
+            f = self.get_h5_file(h5filepath)
+        else:
+            f = h5py.File(h5filepath, 'r')
+        
+        try:
             if 'cine' in self.protocols and 'cine' in f:
                 if 'psir' in self.protocols:
                     if self.psir_type == 'registered_to_cine_max_zncc':
@@ -96,13 +132,26 @@ class _VNESliceBundleHDF5Images(object):
                 slice_dict['psir_dicom_metadata'] = json.loads(f['/psir'].attrs['jsonstr_dicom_metadata_dicts'])[0]
                 slice_dict['psir_pixel_spacing'] = np.array(slice_dict['psir_dicom_metadata']['00280030']['Value'])  # (2,) [row spacing, column spacing]
 
-        return slice_dict
+            return slice_dict
+        finally:
+            if not self.use_file_cache:
+                f.close()
 
     def __getitem__(self, dataset_index: int):
         filename = f"{dataset_index:05d}.h5"
         h5filepath = os.path.join(self.slice_dataset_path, filename)
         slice_dict = self.load_h5_slice(h5filepath)
         return slice_dict
+    
+    def close_files(self):
+        if hasattr(self, 'file_handles'):
+            for f in self.file_handles.values():
+                f.close()
+            self.file_handles.clear()
+            self.file_access_order.clear()
+    
+    def __del__(self):
+        self.close_files()
 
 
 class VNEBundleSliceDataset_HCM(Data.Dataset):

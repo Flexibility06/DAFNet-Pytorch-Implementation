@@ -111,13 +111,13 @@ class BaseMultimodal(pl.LightningModule):
         
         # prepare the data
         x1 = batch.get(self.modalities[0], None)
-        x2 = batch.get(self.modalities[1], None) if len(self.modalities) > 1 else None
+        x2 = batch.get(self.modalities[1], None)
         mask1 = batch.get(self.modalities[0] + '_mask')
         mask1 = self.add_residual(mask1)  # B, num_class+1, H, W
-        mask2 = batch.get(self.modalities[1] + '_mask') if len(self.modalities) > 1 else None
+        mask2 = batch.get(self.modalities[1] + '_mask', None)
         mask2 = self.add_residual(mask2) if mask2 is not None else None # B, num_class+1, H, W
         z1_input = batch.get(f'{self.modalities[0]}_z_input', None)
-        z2_input = batch.get(f'{self.modalities[1]}_z_input', None) if len(self.modalities) > 1 else None
+        z2_input = batch.get(f'{self.modalities[1]}_z_input', None)
         
         # ===============================
         # Train Discriminators
@@ -125,7 +125,7 @@ class BaseMultimodal(pl.LightningModule):
         for d_opt in d_opts:
             d_opt.zero_grad()
         
-        d_loss, d_losses = self._discriminator_step(x1, mask1, x2, mask2, z1_input, z2_input)
+        d_loss, d_losses = self._discriminator_step(x1, x2, z1_input, z2_input, mask1, mask2)
         self.manual_backward(d_loss)
         
         for d_opt in d_opts:
@@ -135,7 +135,7 @@ class BaseMultimodal(pl.LightningModule):
         # Train Generator
         # ===============================
         g_opt.zero_grad()
-        g_loss, g_losses = self._generator_step(x1, mask1, x2, mask2, z1_input, z2_input)
+        g_loss, g_losses = self._generator_step(x1, x2, z1_input, z2_input, mask1, mask2)
         self.manual_backward(g_loss)
         g_opt.step()
         
@@ -147,23 +147,23 @@ class BaseMultimodal(pl.LightningModule):
                 scheduler.step()
         
         # Log losses
-        self.log('train/d_total_loss', d_loss, on_step=True, on_epoch=True)
+        self.log('train/d_total_loss', d_loss, on_step=True, on_epoch=False)
         for loss_name, loss_value in d_losses.items():
-            self.log(f'train/{loss_name}', loss_value, on_step=True, on_epoch=True)
+            self.log(f'train/{loss_name}', loss_value, on_step=True, on_epoch=False)
             
-        self.log('train/g_total_loss', g_loss, on_step=True, on_epoch=True)
+        self.log('train/g_total_loss', g_loss, on_step=True, on_epoch=False)
         for loss_name, loss_value in g_losses.items():
-            self.log(f'train/{loss_name}', loss_value, on_step=True, on_epoch=True)
+            self.log(f'train/{loss_name}', loss_value, on_step=True, on_epoch=False)
         
         return g_loss
     
     @abstractmethod
-    def _discriminator_step(self, x1, mask1=None, x2=None, mask2=None, z1_input=None, z2_input=None):
+    def _discriminator_step(self, x1, x2, z1_input, z2_input, mask1, mask2=None):
         """Discriminator training step - to be implemented by subclasses"""
         pass
     
     @abstractmethod
-    def _generator_step(self, x1, mask1, x2=None, mask2=None, z1_input=None, z2_input=None):
+    def _generator_step(self, x1, x2, z1_input, z2_input, mask1, mask2=None):
         """Generator training step - to be implemented by subclasses"""
         pass
     
@@ -178,49 +178,49 @@ class BaseMultimodal(pl.LightningModule):
     @torch.no_grad()
     def validation_step(self, batch, batch_idx):    
         x1 = batch.get(self.modalities[0], None)
-        x2 = batch.get(self.modalities[1], None) if len(self.modalities) > 1 else None
+        x2 = batch.get(self.modalities[1], None)
         mask1 = batch.get(self.modalities[0] + '_mask')  # B, num_class, H, W
         mask1 = self.add_residual(mask1)  # B, num_class+1, H, W
         mask2 = batch.get(self.modalities[1] + '_mask') if len(self.modalities) > 1 else None
         mask2 = self.add_residual(mask2) if mask2 is not None else None
         
         z1_input = batch.get(f'{self.modalities[0]}_z_input', None)
-        z2_input = batch.get(f'{self.modalities[1]}_z_input', None) if len(self.modalities) > 1 else None
+        z2_input = batch.get(f'{self.modalities[1]}_z_input', None)
         
-        d_loss, d_losses = self._discriminator_step(x1, mask1, x2, mask2, z1_input, z2_input)
-        g_loss, g_losses = self._generator_step(x1, mask1, x2, mask2, z1_input, z2_input)
+        d_loss, d_losses = self._discriminator_step(x1, x2, z1_input, z2_input, mask1, mask2)
+        g_loss, g_losses = self._generator_step(x1, x2, z1_input, z2_input, mask1, mask2)
 
         # Log losses
-        self.log('val/d_total_loss', d_loss, on_step=True, on_epoch=True)
+        self.log('val/d_total_loss', d_loss, on_step=True, on_epoch=False)
         for loss_name, loss_value in d_losses.items():
-            self.log(f'val/{loss_name}', loss_value, on_step=True, on_epoch=True)
+            self.log(f'val/{loss_name}', loss_value, on_step=True, on_epoch=False)
             
-        self.log('val/g_total_loss', g_loss, on_step=True, on_epoch=True)
+        self.log('val/g_total_loss', g_loss, on_step=True, on_epoch=False)
         for loss_name, loss_value in g_losses.items():
-            self.log(f'val/{loss_name}', loss_value, on_step=True, on_epoch=True)
+            self.log(f'val/{loss_name}', loss_value, on_step=True, on_epoch=False)
         
         return g_loss 
 
     @torch.no_grad()
     def predict_step(self, batch, batch_idx):
         x1 = batch.get(self.modalities[0], None)
-        x2 = batch.get(self.modalities[1], None) if len(self.modalities) > 1 else None    
+        x2 = batch.get(self.modalities[1], None)    
         z1_input = batch.get(f'{self.modalities[0]}_z_input', None)
-        z2_input = batch.get(f'{self.modalities[1]}_z_input', None) if len(self.modalities) > 1 else None
+        z2_input = batch.get(f'{self.modalities[1]}_z_input', None)
         
         return self(x1, x2, z1_input, z2_input)
     
     @torch.no_grad()
     def log_images(self, batch, split="train", **kwargs):
         x1 = batch.get(self.modalities[0], None)
-        x2 = batch.get(self.modalities[1], None) if len(self.modalities) > 1 else None
+        x2 = batch.get(self.modalities[1], None)
         mask1 = batch.get(self.modalities[0] + '_mask')  # B, num_class, H, W
         mask1 = self.add_residual(mask1)  # B, num_class+1, H, W
         mask2 = batch.get(self.modalities[1] + '_mask') if len(self.modalities) > 1 else None
         mask2 = self.add_residual(mask2) if mask2 is not None else None  # B, num_class+1, H, W
         
         z1_input = batch.get(f'{self.modalities[0]}_z_input', None)
-        z2_input = batch.get(f'{self.modalities[1]}_z_input', None) if len(self.modalities) > 1 else None
+        z2_input = batch.get(f'{self.modalities[1]}_z_input', None)
         
         results = self(x1, x2, z1_input, z2_input)
         
@@ -261,10 +261,10 @@ class BaseMultimodal(pl.LightningModule):
             log_dict[f'recon_{self.modalities[1]}'] = results['reconstruction_2']
             
         # Cross-domain conversion image (if available)
-        if 'crossdomain_image_2' in results and results['crossdomain_image_2'] is not None:
-            log_dict[f'cross_{self.modalities[0]}_to_{self.modalities[1]}'] = results['crossdomain_image_2']
-        if 'crossdomain_image_1' in results and results['crossdomain_image_1'] is not None:
-            log_dict[f'cross_{self.modalities[1]}_to_{self.modalities[0]}'] = results['crossdomain_image_1']
+        if 'crossdomain_image_2_s1_def' in results and results['crossdomain_image_2_s1_def'] is not None:
+            log_dict[f'cross_{self.modalities[0]}_to_{self.modalities[1]}'] = results['crossdomain_image_2_s1_def']
+        if 'crossdomain_image_1_s2_def' in results and results['crossdomain_image_1_s2_def'] is not None:
+            log_dict[f'cross_{self.modalities[1]}_to_{self.modalities[0]}'] = results['crossdomain_image_1_s2_def']
         
         return log_dict
     
@@ -424,44 +424,34 @@ class DAFNetLightning(BaseMultimodal):
         
         self.d_mask = self.swa_d_mask.module
         self.d_image1 = self.swa_d_image1.module
-        if hasattr(self, 'swa_d_image2'):
-            self.d_image2 = self.swa_d_image2.module
+        self.d_image2 = self.swa_d_image2.module
             
         if hasattr(self, 'swa_balancer'):
             self.balancer = self.swa_balancer.module
             
         print("Switched to SWA models!")
     
-    def forward(self, x1, x2=None, z1_input=None, z2_input=None):
-        
-        if x1 is None:
-            raise ValueError("x1 cannot be None")
-        
+    def forward(self, x1, x2, z1_input, z2_input):
         results = {}
         
         # Encode anatomy for each modality
-        anatomy_inputs = {f'input_{self.modalities[0]}': x1}
-        if x2 is not None:
-            anatomy_inputs[f'input_{self.modalities[1]}'] = x2
+        anatomy_inputs = {f'input_{self.modalities[0]}': x1, f'input_{self.modalities[1]}': x2}
         
         anatomy_outputs = self.anatomy_encoders(anatomy_inputs)
         s1 = anatomy_outputs[f'anatomy_{self.modalities[0]}']
-        s2 = anatomy_outputs.get(f'anatomy_{self.modalities[1]}', None) if x2 is not None else None
+        s2 = anatomy_outputs[f'anatomy_{self.modalities[1]}']
         
         # Encode modality information
         z1, kl1 = self.modality_encoder(s1, x1)
-        if x2 is not None:
-            z2, kl2 = self.modality_encoder(s2, x2)
-        else:
-            z2, kl2 = None, None
+        z2, kl2 = self.modality_encoder(s2, x2)
         
         # Segment
         m1 = self.segmentor(s1)
-        m2 = self.segmentor(s2) if x2 is not None else None
+        m2 = self.segmentor(s2)
         
         # Decode (reconstruct images)
         y1 = self.decoder(s1, z1)  # the reconstructed s1 and z1 should be in consistency with the input x1
-        y2 = self.decoder(s2, z2) if x2 is not None else None
+        y2 = self.decoder(s2, z2)
         
         results.update({
             'anatomy_1': s1,
@@ -476,57 +466,48 @@ class DAFNetLightning(BaseMultimodal):
             'kl_2': kl2
         })
         
-        # Cross-domain translation if both modalities available
-        if s2 is not None and z2 is not None:
-            # Deform and fuse anatomies
-            s1_def, s1_fused = self.anatomy_fuser(s1, s2)
-            s2_def, s2_fused = self.anatomy_fuser(s2, s1)
+        # Deform and fuse anatomies
+        s1_def, s1_fused = self.anatomy_fuser(s1, s2)  # the first is the source, the second is the target
+        s2_def, s2_fused = self.anatomy_fuser(s2, s1)
             
-            # Cross-segmentation
-            m1_s2_def = self.segmentor(s2_def)
-            m2_s1_def = self.segmentor(s1_def)
+        # Cross-segmentation
+        m1_s2_def = self.segmentor(s2_def)
+        m2_s1_def = self.segmentor(s1_def)
             
-            # Cross-reconstruction
-            y1_s2_def = self.decoder(s2_def, z1)
-            y2_s1_def = self.decoder(s1_def, z2)
+        # Cross-reconstruction
+        y1_s2_def = self.decoder(s2_def, z1)
+        y2_s1_def = self.decoder(s1_def, z2)
             
-            # CI: Cross-domain Image
-            CI_2_s1_def_z1 = self.decoder(s1_def, z1)
-            CI_1_s2_def_z2 = self.decoder(s2_def, z2)
+        # CI: Cross-domain Image
+        CI_2_s1_def_z1 = self.decoder(s1_def, z1)
+        CI_1_s2_def_z2 = self.decoder(s2_def, z2)
             
-            results.update({
-                'anatomy_1_def': s1_def,
-                'anatomy_2_def': s2_def,
-                'anatomy_1_fused': s1_fused,
-                'anatomy_2_fused': s2_fused,
-                'segmentation_1_s2_def': m1_s2_def,
-                'segmentation_2_s1_def': m2_s1_def,
-                'reconstruction_1_s2_def': y1_s2_def,
-                'reconstruction_2_s1_def': y2_s1_def,
-                'crossdomain_image_2_s1_def': CI_2_s1_def_z1,
-                'crossdomain_image_1_s2_def': CI_1_s2_def_z2
-            })
+        results.update({
+            'anatomy_1_def': s1_def,
+            'anatomy_2_def': s2_def,
+            'anatomy_1_fused': s1_fused,
+            'anatomy_2_fused': s2_fused,
+            'segmentation_1_s2_def': m1_s2_def,
+            'segmentation_2_s1_def': m2_s1_def,
+            'reconstruction_1_s2_def': y1_s2_def,
+            'reconstruction_2_s1_def': y2_s1_def,
+            'crossdomain_image_2_s1_def': CI_2_s1_def_z1,
+            'crossdomain_image_1_s2_def': CI_1_s2_def_z2
+        })
         
         # Z Reconstruction
-        if z1_input is not None or z2_input is not None:
-            if hasattr(self, 'z_regressor_available') and self.z_regressor_available:
-                z_reconstructions = {}
-                
-                if z1_input is not None and s1 is not None:
-                    y1_z_rec = self.decoder(s1, z1_input)
-                    z1_rec_mean, _ = self.modality_encoder(s1, y1_z_rec)
-                    z_reconstructions['z1_reconstructed'] = z1_rec_mean
-                
-                if z2_input is not None and s2 is not None:
-                    y2_z_rec = self.decoder(s2, z2_input)
-                    z2_rec_mean, _ = self.modality_encoder(s2, y2_z_rec)
-                    z_reconstructions['z2_reconstructed'] = z2_rec_mean
-                
-                results.update(z_reconstructions)
+        z_reconstructions = {}
+        y1_z_rec = self.decoder(s1, z1_input)
+        z1_rec_mean, _ = self.modality_encoder(s1, y1_z_rec)
+        z_reconstructions['z1_reconstructed'] = z1_rec_mean
+        y2_z_rec = self.decoder(s2, z2_input)
+        z2_rec_mean, _ = self.modality_encoder(s2, y2_z_rec)
+        z_reconstructions['z2_reconstructed'] = z2_rec_mean
+        results.update(z_reconstructions)
         
         return results
 
-    def _discriminator_step(self, x1, mask1, x2=None, mask2=None, z1_input=None, z2_input=None):
+    def _discriminator_step(self, x1, x2, z1_input, z2_input, mask1, mask2=None):
         # Freeze generator parameters
         self._make_trainable(self.anatomy_encoders, False)
         self._make_trainable(self.modality_encoder, False)
@@ -537,14 +518,12 @@ class DAFNetLightning(BaseMultimodal):
         # Ensure discriminator parameters are trainable
         self._make_trainable(self.d_mask, True)
         self._make_trainable(self.d_image1, True)
-        if hasattr(self, 'd_image2'):
-            self._make_trainable(self.d_image2, True)
+        self._make_trainable(self.d_image2, True)
         
         # Get generator outputs (detached)
         with torch.no_grad():
             results = self(x1, x2, z1_input, z2_input)
         
-        # d_losses = []
         d_losses = {}
         total_d_loss = 0
         
@@ -561,37 +540,35 @@ class DAFNetLightning(BaseMultimodal):
         real_pred1 = self.d_mask(mask1[:, :self.num_masks])
         fake_pred1 = self.d_mask(fake_masks1[:, :self.num_masks])
         d_mask_loss1 = torch.mean((real_pred1 - 1) ** 2) + torch.mean(fake_pred1 ** 2)
-        d_losses['d_mask_loss'] = d_mask_loss1
+        d_losses['d_mask1_loss'] = d_mask_loss1
         total_d_loss += d_mask_loss1
         
         # Modality 2
-        if x2 is not None:
-            m2 = mask2 if mask2 is not None else mask1
-            fake_m2_list = []
-            fake_m2 = results['segmentation_2'].detach()
-            fake_m2_list.append(fake_m2)
-            if 'segmentation_2_s1_def' in results:
-                fake_m2_from_s1_def = results['segmentation_2_s1_def'].detach()
-                fake_m2_list.append(fake_m2_from_s1_def)
-            fake_mask2 = torch.cat(fake_m2_list, dim=0)
-            fake_mask2 = self._sample_batch(fake_mask2, m2.shape[0])
-            real_pred2 = self.d_mask(m2[:, :self.num_masks])
-            fake_pred2 = self.d_mask(fake_mask2[:, :self.num_masks])
-            d_mask_loss2 = (torch.mean((real_pred2 - 1) ** 2) + torch.mean(fake_pred2 ** 2))
-            d_losses['d_mask_loss'] += d_mask_loss2
-            total_d_loss += d_mask_loss2
+        m2 = mask2 if mask2 is not None else mask1
+        fake_m2_list = []
+        fake_m2 = results['segmentation_2'].detach()
+        fake_m2_list.append(fake_m2)
+        if 'segmentation_2_s1_def' in results:
+            fake_m2_from_s1_def = results['segmentation_2_s1_def'].detach()
+            fake_m2_list.append(fake_m2_from_s1_def)
+        fake_mask2 = torch.cat(fake_m2_list, dim=0)
+        fake_mask2 = self._sample_batch(fake_mask2, m2.shape[0])
+        real_pred2 = self.d_mask(m2[:, :self.num_masks])
+        fake_pred2 = self.d_mask(fake_mask2[:, :self.num_masks])
+        d_mask_loss2 = (torch.mean((real_pred2 - 1) ** 2) + torch.mean(fake_pred2 ** 2))
+        d_losses['d_mask2_loss'] = d_mask_loss2
+        total_d_loss += d_mask_loss2
             
         # Image discriminator losses
         image1_list = []
         y1a = results['reconstruction_1']
         image1_list.append(y1a)
-        if x2 is not None:
-            if 'reconstruction_1_s2_def' in results:
-                y1b = results['reconstruction_1_s2_def']   # s2_def + z1
-                image1_list.append(y1b)
-            if 'crossdomain_image_2_s1_def' in results:
-                y1c = results['crossdomain_image_2_s1_def']  # s1_def + z1
-                image1_list.append(y1c)
+        
+        y1b = results['reconstruction_1_s2_def']   # s2_def + z1
+        image1_list.append(y1b)
+        
+        y1c = results['crossdomain_image_2_s1_def']  # s1_def + z1
+        image1_list.append(y1c)
 
         image1_combined = torch.cat(image1_list, dim=0)
         image1_sampled = self._sample_batch(image1_combined, x1.shape[0])
@@ -601,28 +578,27 @@ class DAFNetLightning(BaseMultimodal):
         d_losses['d_image1_loss'] = d_image1_loss
         total_d_loss += d_image1_loss
 
-        if x2 is not None:
-            image2_list = []
-            y2a = results['reconstruction_2']
-            image2_list.append(y2a)
-            if 'reconstruction_2_s1_def' in results:
-                y2b = results['reconstruction_2_s1_def']  # s1_def + z2
-                image2_list.append(y2b)
-            if 'crossdomain_image_1_s2_def' in results:
-                y2c = results['crossdomain_image_1_s2_def']  # s2_def + z2
-                image2_list.append(y2c)
-            
-            image2_combined = torch.cat(image2_list, dim=0)
-            image2_sampled = self._sample_batch(image2_combined, x2.shape[0])
-            real_pred_2 = self.d_image2(x2)
-            fake_pred_2 = self.d_image2(image2_sampled)
-            d_image2_loss = (torch.mean((real_pred_2 - 1) ** 2) + torch.mean(fake_pred_2 ** 2))
-            d_losses['d_image2_loss'] = d_image2_loss
-            total_d_loss += d_image2_loss
+        image2_list = []
+        y2a = results['reconstruction_2']
+        image2_list.append(y2a)
+        
+        y2b = results['reconstruction_2_s1_def']  # s1_def + z2
+        image2_list.append(y2b)
+        
+        y2c = results['crossdomain_image_1_s2_def']  # s2_def + z2
+        image2_list.append(y2c)
+        
+        image2_combined = torch.cat(image2_list, dim=0)
+        image2_sampled = self._sample_batch(image2_combined, x2.shape[0])
+        real_pred_2 = self.d_image2(x2)
+        fake_pred_2 = self.d_image2(image2_sampled)
+        d_image2_loss = (torch.mean((real_pred_2 - 1) ** 2) + torch.mean(fake_pred_2 ** 2))
+        d_losses['d_image2_loss'] = d_image2_loss
+        total_d_loss += d_image2_loss
         
         return total_d_loss, d_losses
     
-    def _generator_step(self, x1, mask1, x2=None, mask2=None, z1_input=None, z2_input=None):
+    def _generator_step(self, x1, x2, z1_input, z2_input, mask1, mask2=None):
         # Unfreeze generator parameters
         self._make_trainable(self.anatomy_encoders, True)
         self._make_trainable(self.modality_encoder, True)
@@ -633,8 +609,7 @@ class DAFNetLightning(BaseMultimodal):
         # Freeze discriminator parameters
         self._make_trainable(self.d_mask, False)
         self._make_trainable(self.d_image1, False)
-        if hasattr(self, 'd_image2'):
-            self._make_trainable(self.d_image2, False)
+        self._make_trainable(self.d_image2, False)
         
         results = self(x1, x2, z1_input, z2_input)
         
@@ -643,13 +618,12 @@ class DAFNetLightning(BaseMultimodal):
         
         # Segmentation loss (supervised)
         seg_loss = self.combined_dice_bce(results['segmentation_1'], mask1)
-        if results['segmentation_2'] is not None and mask2 is not None:
+        if mask2 is not None:
             seg_loss += self.combined_dice_bce(results['segmentation_2'], mask2)
         
-        if x2 is not None:
-            # Cross-segmentation losses
-            if 'segmentation_1_s2_def' in results:
-                seg_loss += self.combined_dice_bce(results['segmentation_1_s2_def'], mask1)
+        # Cross-segmentation losses
+        if 'segmentation_1_s2_def' in results:
+            seg_loss += self.combined_dice_bce(results['segmentation_1_s2_def'], mask1)
         if mask2 is not None:
             if 'segmentation_2_s1_def' in results:
                 seg_loss += self.combined_dice_bce(results['segmentation_2_s1_def'], mask2)
@@ -663,19 +637,16 @@ class DAFNetLightning(BaseMultimodal):
         fake_mask1_pred = self.d_mask(results['segmentation_1'][:, :self.num_masks])
         adv_mask_loss += torch.mean((fake_mask1_pred - 1) ** 2)
             
-        if results['segmentation_2'] is not None:
-            fake_mask2_pred = self.d_mask(results['segmentation_2'][:, :self.num_masks])
-            adv_mask_loss += torch.mean((fake_mask2_pred - 1) ** 2)
+        fake_mask2_pred = self.d_mask(results['segmentation_2'][:, :self.num_masks])
+        adv_mask_loss += torch.mean((fake_mask2_pred - 1) ** 2)
         
         # if x2 exists, we can execute cross-domain adversarial loss
-        if x2 is not None:
-            if 'segmentation_1_s2_def' in results:
-                fake_mask1_s2_def_pred = self.d_mask(results['segmentation_1_s2_def'][:, :self.num_masks])
-                adv_mask_loss += torch.mean((fake_mask1_s2_def_pred - 1) ** 2)
-            if 'segmentation_2_s1_def' in results:
-                fake_mask2_s1_def_pred = self.d_mask(results['segmentation_2_s1_def'][:, :self.num_masks])
-                adv_mask_loss += torch.mean((fake_mask2_s1_def_pred - 1) ** 2)
-        
+        if 'segmentation_1_s2_def' in results:
+            fake_mask1_s2_def_pred = self.d_mask(results['segmentation_1_s2_def'][:, :self.num_masks])
+            adv_mask_loss += torch.mean((fake_mask1_s2_def_pred - 1) ** 2)
+        if 'segmentation_2_s1_def' in results:
+            fake_mask2_s1_def_pred = self.d_mask(results['segmentation_2_s1_def'][:, :self.num_masks])
+            adv_mask_loss += torch.mean((fake_mask2_s1_def_pred - 1) ** 2)
             
         g_losses['adv_mask_loss'] = adv_mask_loss
         total_loss += self.w_adv_M * adv_mask_loss
@@ -684,53 +655,46 @@ class DAFNetLightning(BaseMultimodal):
         fake_img1_pred = self.d_image1(results['reconstruction_1'])
         adv_img1_loss = torch.mean((fake_img1_pred - 1) ** 2)
         
-        if x2 is not None:
-            fake_img2_pred = self.d_image2(results['reconstruction_2'])
-            adv_img2_loss = torch.mean((fake_img2_pred - 1) ** 2)
+        fake_img2_pred = self.d_image2(results['reconstruction_2'])
+        adv_img2_loss = torch.mean((fake_img2_pred - 1) ** 2)
             
-            if 'reconstruction_1_s2_def' in results:
-                fake_img1_s2_def_pred = self.d_image1(results['reconstruction_1_s2_def'])
-                adv_img1_loss += torch.mean((fake_img1_s2_def_pred - 1) ** 2)
-            if 'reconstruction_2_s1_def' in results:
-                fake_img2_s1_def_pred = self.d_image2(results['reconstruction_2_s1_def'])
-                adv_img2_loss += torch.mean((fake_img2_s1_def_pred - 1) ** 2)
+        fake_img1_s2_def_pred = self.d_image1(results['reconstruction_1_s2_def'])
+        adv_img1_loss += torch.mean((fake_img1_s2_def_pred - 1) ** 2)
             
-            g_losses['adv_img2_loss'] = adv_img2_loss
-            total_loss += self.w_adv_X * adv_img2_loss
+        fake_img2_s1_def_pred = self.d_image2(results['reconstruction_2_s1_def'])
+        adv_img2_loss += torch.mean((fake_img2_s1_def_pred - 1) ** 2)
+        
+        g_losses['adv_img2_loss'] = adv_img2_loss
+        total_loss += self.w_adv_X * adv_img2_loss
         
         g_losses['adv_img1_loss'] = adv_img1_loss
         total_loss += self.w_adv_X * adv_img1_loss
         
         # Reconstruction losses
         rec_loss = self.mae_loss(results['reconstruction_1'], x1)
-        if x2 is not None:
-            rec_loss += self.mae_loss(results['reconstruction_2'], x2)
-            if 'reconstruction_1_s2_def' in results:
-                rec_loss += self.mae_loss(results['reconstruction_1_s2_def'], x1)
-            if 'reconstruction_2_s1_def' in results:
-                rec_loss += self.mae_loss(results['reconstruction_2_s1_def'], x2)
+        rec_loss += self.mae_loss(results['reconstruction_2'], x2)
+        rec_loss += self.mae_loss(results['reconstruction_1_s2_def'], x1)
+        rec_loss += self.mae_loss(results['reconstruction_2_s1_def'], x2)
         
         g_losses['rec_loss'] = rec_loss
         total_loss += self.w_rec_X * rec_loss
         
         # KL divergence losses
         kl_loss = results['kl_1']
-        if x2 is not None:
-            kl_loss += results['kl_2']
+        kl_loss += results['kl_2']
         
         g_losses['kl_loss'] = kl_loss
         total_loss += self.w_kl * kl_loss
         
         # Z reconstruction loss
-        if 'z1_reconstructed' in results or 'z2_reconstructed' in results:
-            z_rec_loss = 0
-            if 'z1_reconstructed' in results and z1_input is not None:
-                z_rec_loss += self.mae_loss(results['z1_reconstructed'], z1_input)
-            if 'z2_reconstructed' in results and z2_input is not None:
-                z_rec_loss += self.mae_loss(results['z2_reconstructed'], z2_input)
+        z_rec_loss = 0
+        if 'z1_reconstructed' in results:
+            z_rec_loss += self.mae_loss(results['z1_reconstructed'], z1_input)
+        if 'z2_reconstructed' in results:
+            z_rec_loss += self.mae_loss(results['z2_reconstructed'], z2_input)
             
-            g_losses['z_rec_loss'] = z_rec_loss
-            total_loss += self.w_rec_Z * z_rec_loss
+        g_losses['z_rec_loss'] = z_rec_loss
+        total_loss += self.w_rec_Z * z_rec_loss
         
         return total_loss, g_losses
     
